@@ -1,0 +1,44 @@
+# Reusable: fails a repo whose Railway config drifts from the standard in shcallaway/railway.
+#
+#   jobs:
+#     railway:
+#       permissions: { contents: read }
+#       uses: shcallaway/railway/.github/workflows/check.yml@<full-sha> # v1
+name: Railway standard
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "shcallaway/railway ref that supplies the check script (keep at the major tag)"
+        type: string
+        default: v1
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Railway standard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the caller repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the standard
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: shcallaway/railway
+          ref: ${{ inputs.ref }}
+          path: .railway-standard
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+
+      - name: Compare Railway config to the standard
+        run: bun .railway-standard/src/check.ts --root "$GITHUB_WORKSPACE"
