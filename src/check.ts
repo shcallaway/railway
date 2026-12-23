@@ -3,6 +3,7 @@
 // readable list of differences. Usage: bun check.ts [--root <dir>]
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
+
 import {
   BUILDER,
   CONFIG_FILES,
@@ -26,7 +27,15 @@ interface Exception {
   reason: string;
 }
 
-const SKIP_DIRS = new Set(["node_modules", ".git", ".worktrees", "dist", "build", "vendor", "coverage"]);
+const SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".worktrees",
+  "dist",
+  "build",
+  "vendor",
+  "coverage",
+]);
 const MAX_DEPTH = 4;
 
 function walk(root: string, dir: string, depth: number, out: string[]): void {
@@ -41,7 +50,9 @@ function walk(root: string, dir: string, depth: number, out: string[]): void {
 }
 
 function asObject(value: unknown): Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : {};
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : {};
 }
 
 function str(value: unknown): string | undefined {
@@ -54,7 +65,9 @@ function show(value: unknown): string {
 
 function parseConfig(root: string, file: string): Json {
   const text = readFileSync(join(root, file), "utf8");
-  return asObject(file.endsWith(".toml") ? Bun.TOML.parse(text) : JSON.parse(text));
+  return asObject(
+    file.endsWith(".toml") ? Bun.TOML.parse(text) : JSON.parse(text),
+  );
 }
 
 function checkConfig(root: string, file: string, findings: Finding[]): void {
@@ -64,11 +77,19 @@ function checkConfig(root: string, file: string, findings: Finding[]): void {
 
   const builder = str(build.builder);
   if (builder?.toUpperCase() !== BUILDER) {
-    findings.push({ rule: "builder", file, expected: `build.builder = "${BUILDER}"`, found: `build.builder = ${show(build.builder)}` });
+    findings.push({
+      rule: "builder",
+      file,
+      expected: `build.builder = "${BUILDER}"`,
+      found: `build.builder = ${show(build.builder)}`,
+    });
   }
 
   const dockerfile = str(build.dockerfilePath) ?? "Dockerfile";
-  if (builder?.toUpperCase() === BUILDER && !existsSync(join(root, dirname(file), dockerfile))) {
+  if (
+    builder?.toUpperCase() === BUILDER &&
+    !existsSync(join(root, dirname(file), dockerfile))
+  ) {
     findings.push({
       rule: "dockerfile-exists",
       file,
@@ -86,8 +107,13 @@ function checkConfig(root: string, file: string, findings: Finding[]): void {
     });
   }
 
-  const restart = str(deploy.restartPolicyType)?.toUpperCase().replace(/-/g, "_");
-  if (restart === undefined || !(RESTART_POLICIES as readonly string[]).includes(restart)) {
+  const restart = str(deploy.restartPolicyType)
+    ?.toUpperCase()
+    .replace(/-/g, "_");
+  if (
+    restart === undefined ||
+    !(RESTART_POLICIES as readonly string[]).includes(restart)
+  ) {
     findings.push({
       rule: "restart-policy",
       file,
@@ -97,7 +123,11 @@ function checkConfig(root: string, file: string, findings: Finding[]): void {
   }
 }
 
-function checkDockerfile(root: string, file: string, findings: Finding[]): void {
+function checkDockerfile(
+  root: string,
+  file: string,
+  findings: Finding[],
+): void {
   const stages = new Set<string>();
   const lines = readFileSync(join(root, file), "utf8").split("\n");
   lines.forEach((raw, index) => {
@@ -105,7 +135,10 @@ function checkDockerfile(root: string, file: string, findings: Finding[]): void 
     if (match === null) return;
     const image = match[1] ?? "";
     const stage = match[2];
-    const skip = image.toLowerCase() === "scratch" || image.includes("$") || stages.has(image);
+    const skip =
+      image.toLowerCase() === "scratch" ||
+      image.includes("$") ||
+      stages.has(image);
     if (stage !== undefined) stages.add(stage);
     if (skip || image.includes("@sha256:")) return;
     findings.push({
@@ -118,35 +151,56 @@ function checkDockerfile(root: string, file: string, findings: Finding[]): void 
 }
 
 function loadExceptions(root: string): Exception[] {
-  const path = join(root, EXCEPTIONS_FILE);
-  if (!existsSync(path)) return [];
-  const list = asObject(JSON.parse(readFileSync(path, "utf8"))).exceptions;
-  if (!Array.isArray(list)) throw new Error(`${EXCEPTIONS_FILE}: "exceptions" must be an array`);
+  const file = join(root, EXCEPTIONS_FILE);
+  if (!existsSync(file)) return [];
+  const list = asObject(JSON.parse(readFileSync(file, "utf8"))).exceptions;
+  if (!Array.isArray(list))
+    throw new TypeError(`${EXCEPTIONS_FILE}: "exceptions" must be an array`);
   return list.map((entry, i) => {
     const e = asObject(entry);
     const rule = str(e.rule);
-    const path = str(e.path);
+    const entryPath = str(e.path);
     const reason = str(e.reason)?.trim();
-    if (rule === undefined || !(rule in RULES)) throw new Error(`${EXCEPTIONS_FILE}: exceptions[${i}].rule must be one of ${Object.keys(RULES).join(", ")}`);
-    if (path === undefined) throw new Error(`${EXCEPTIONS_FILE}: exceptions[${i}].path is required ("*" matches every file)`);
-    if (reason === undefined || reason === "") throw new Error(`${EXCEPTIONS_FILE}: exceptions[${i}].reason is required`);
-    return { rule, path, reason };
+    if (rule === undefined || !(rule in RULES))
+      throw new Error(
+        `${EXCEPTIONS_FILE}: exceptions[${i}].rule must be one of ${Object.keys(RULES).join(", ")}`,
+      );
+    if (entryPath === undefined)
+      throw new Error(
+        `${EXCEPTIONS_FILE}: exceptions[${i}].path is required ("*" matches every file)`,
+      );
+    if (reason === undefined || reason === "")
+      throw new Error(
+        `${EXCEPTIONS_FILE}: exceptions[${i}].reason is required`,
+      );
+    return { rule, path: entryPath, reason };
   });
 }
 
-function isExcepted(finding: Finding, exceptions: Exception[]): Exception | undefined {
+function isExcepted(
+  finding: Finding,
+  exceptions: Exception[],
+): Exception | undefined {
   const file = finding.file.replace(/:\d+$/, "");
-  return exceptions.find((e) => e.rule === finding.rule && (e.path === "*" || e.path === file));
+  return exceptions.find(
+    (e) => e.rule === finding.rule && (e.path === "*" || e.path === file),
+  );
 }
 
 function main(): number {
   const rootArg = process.argv.indexOf("--root");
-  const root = resolve(rootArg === -1 ? "." : (process.argv[rootArg + 1] ?? "."));
+  const root = resolve(
+    rootArg === -1 ? "." : (process.argv[rootArg + 1] ?? "."),
+  );
   const files: string[] = [];
   walk(root, root, 0, files);
 
-  const configs = files.filter((f) => (CONFIG_FILES as readonly string[]).includes(basename(f)));
-  const dockerfiles = files.filter((f) => /^Dockerfile(\..+)?$/.test(basename(f)));
+  const configs = files.filter((f) =>
+    (CONFIG_FILES as readonly string[]).includes(basename(f)),
+  );
+  const dockerfiles = files.filter((f) =>
+    /^Dockerfile(\..+)?$/.test(basename(f)),
+  );
   const findings: Finding[] = [];
 
   if (configs.length === 0) {
@@ -169,9 +223,13 @@ function main(): number {
     else failures.push(finding);
   }
 
-  console.log(`Railway standard check: ${configs.length} config file(s), ${dockerfiles.length} Dockerfile(s) in ${root}`);
+  console.log(
+    `Railway standard check: ${configs.length} config file(s), ${dockerfiles.length} Dockerfile(s) in ${root}`,
+  );
   for (const { finding, exception } of excepted) {
-    console.log(`  excepted  [${finding.rule}] ${finding.file}: ${exception.reason}`);
+    console.log(
+      `  excepted  [${finding.rule}] ${finding.file}: ${exception.reason}`,
+    );
   }
   if (failures.length === 0) {
     console.log("PASS: matches the standard.");
@@ -187,7 +245,8 @@ function main(): number {
     `\nFix the file, or record a deliberate deviation in ${EXCEPTIONS_FILE} ` +
       `({"exceptions":[{"rule":"<id>","path":"<file or *>","reason":"<why>"}]}). Rules:`,
   );
-  for (const [id, text] of Object.entries(RULES)) console.log(`  ${id}: ${text}`);
+  for (const [id, text] of Object.entries(RULES))
+    console.log(`  ${id}: ${text}`);
   return 1;
 }
 
