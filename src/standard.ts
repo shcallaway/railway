@@ -17,12 +17,15 @@ export const CONFIG_FILES = ["railway.json", "railway.toml"] as const;
 export const EXCEPTIONS_FILE = "railway-standard.json";
 
 export const RULES = {
-  "config-present": "Every repo that deploys to Railway keeps its service settings in railway.json or railway.toml.",
+  "config-present":
+    "Every repo that deploys to Railway keeps its service settings in railway.json or railway.toml.",
   builder: `build.builder is ${BUILDER} (the repo Dockerfile, so the pinned image is what runs).`,
-  "dockerfile-exists": "build.dockerfilePath (default: Dockerfile) points at a file that exists.",
+  "dockerfile-exists":
+    "build.dockerfilePath (default: Dockerfile) points at a file that exists.",
   "healthcheck-path": `deploy.healthcheckPath is ${HEALTHCHECK_PATH}.`,
   "restart-policy": `deploy.restartPolicyType is set to one of ${RESTART_POLICIES.join(", ")}.`,
-  "dockerfile-pinned": "Every FROM in every Dockerfile pins its image by digest (tag@sha256:...).",
+  "dockerfile-pinned":
+    "Every FROM in every Dockerfile pins its image by digest (tag@sha256:...).",
 } as const;
 
 export type RuleId = keyof typeof RULES;

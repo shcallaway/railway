@@ -1,8 +1,5 @@
 {
-  "compilerOptions": {
-    "target": "ESNext", "module": "ESNext", "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true, "noEmit": true, "strict": true,
-    "noUncheckedIndexedAccess": true, "skipLibCheck": true, "types": ["bun"]
-  },
+  "extends": "@shcallaway/lint/tsconfig/bun.json",
+  "compilerOptions": { "allowImportingTsExtensions": true, "noEmit": true },
   "include": ["src"]
 }
